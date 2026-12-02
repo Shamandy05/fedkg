@@ -1,0 +1,640 @@
+{
+ "ontology": {
+  "node_types": [
+   "Factory",
+   "Machine",
+   "Component",
+   "Sensor",
+   "ErrorCode",
+   "FailureMode",
+   "Symptom",
+   "OperatingCondition",
+   "MaintenanceAction"
+  ],
+  "edge_types": {
+   "has_component": [
+    "Machine",
+    "Component"
+   ],
+   "measures": [
+    "Sensor",
+    "Component"
+   ],
+   "affects": [
+    "FailureMode",
+    "Component"
+   ],
+   "manifests_as": [
+    "FailureMode",
+    "Symptom"
+   ],
+   "observed_by": [
+    "Symptom",
+    "Sensor"
+   ],
+   "mitigated_by": [
+    "FailureMode",
+    "MaintenanceAction"
+   ],
+   "operates": [
+    "Factory",
+    "Machine"
+   ],
+   "experiences": [
+    "Factory",
+    "FailureMode"
+   ],
+   "runs_under": [
+    "Factory",
+    "OperatingCondition"
+   ],
+   "degradation_indicator": [
+    "Sensor",
+    "Factory"
+   ],
+   "precedes": [
+    "ErrorCode",
+    "FailureMode"
+   ],
+   "shifts_before": [
+    "Sensor",
+    "FailureMode"
+   ]
+  }
+ },
+ "nodes": [
+  {
+   "id": "Turbofan",
+   "type": "Machine",
+   "source": "domain",
+   "desc": "Large commercial turbofan (C-MAPSS 90k lbf class)"
+  },
+  {
+   "id": "Fan",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "LPC",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "HPC",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "Combustor",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "HPT",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "LPT",
+   "type": "Component",
+   "source": "domain"
+  },
+  {
+   "id": "s2",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "T24",
+   "desc": "Total temperature at LPC outlet"
+  },
+  {
+   "id": "s3",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "T30",
+   "desc": "Total temperature at HPC outlet"
+  },
+  {
+   "id": "s4",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "T50",
+   "desc": "Total temperature at LPT outlet"
+  },
+  {
+   "id": "s7",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "P30",
+   "desc": "Total pressure at HPC outlet"
+  },
+  {
+   "id": "s8",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "Nf",
+   "desc": "Physical fan speed"
+  },
+  {
+   "id": "s9",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "Nc",
+   "desc": "Physical core speed"
+  },
+  {
+   "id": "s11",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "Ps30",
+   "desc": "Static pressure at HPC outlet"
+  },
+  {
+   "id": "s12",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "phi",
+   "desc": "Ratio of fuel flow to Ps30"
+  },
+  {
+   "id": "s13",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "NRf",
+   "desc": "Corrected fan speed"
+  },
+  {
+   "id": "s14",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "NRc",
+   "desc": "Corrected core speed"
+  },
+  {
+   "id": "s15",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "BPR",
+   "desc": "Bypass ratio"
+  },
+  {
+   "id": "s17",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "htBleed",
+   "desc": "Bleed enthalpy"
+  },
+  {
+   "id": "s20",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "W31",
+   "desc": "HPT coolant bleed"
+  },
+  {
+   "id": "s21",
+   "type": "Sensor",
+   "source": "domain",
+   "symbol": "W32",
+   "desc": "LPT coolant bleed"
+  },
+  {
+   "id": "HPC_degradation",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Loss of HPC efficiency and flow capacity"
+  },
+  {
+   "id": "rising_HPC_outlet_temperature",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "rising HPC outlet temperature"
+  },
+  {
+   "id": "rising_HPC_static_pressure",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "rising HPC static pressure"
+  },
+  {
+   "id": "falling_HPC_total_pressure",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "falling HPC total pressure"
+  },
+  {
+   "id": "rising_EGT",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "rising EGT"
+  },
+  {
+   "id": "core_speed_shift",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "core speed shift"
+  },
+  {
+   "id": "Borescope inspection of HPC blades",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "On-wing compressor water wash",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Schedule HPC module overhaul if EGT margin is exhausted",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Fan_degradation",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Loss of fan efficiency and flow capacity"
+  },
+  {
+   "id": "fan_speed_shift",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "fan speed shift"
+  },
+  {
+   "id": "bypass_ratio_change",
+   "type": "Symptom",
+   "source": "domain",
+   "desc": "bypass ratio change"
+  },
+  {
+   "id": "Visual/borescope inspection of fan blades for erosion or FOD",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Fan blade re-profiling or replacement",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Check fan trim balance",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "FD003",
+   "type": "Factory",
+   "source": "local",
+   "n_engines": 100
+  },
+  {
+   "id": "FD003_cond0",
+   "type": "OperatingCondition",
+   "source": "local"
+  }
+ ],
+ "edges": [
+  {
+   "head": "Turbofan",
+   "tail": "Fan",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "Turbofan",
+   "tail": "LPC",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "Turbofan",
+   "tail": "HPC",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "Turbofan",
+   "tail": "Combustor",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "Turbofan",
+   "tail": "HPT",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "Turbofan",
+   "tail": "LPT",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "s2",
+   "tail": "LPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s3",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s3",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.66,
+   "direction": "rises"
+  },
+  {
+   "head": "s4",
+   "tail": "LPT",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s4",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.732,
+   "direction": "rises"
+  },
+  {
+   "head": "s7",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s8",
+   "tail": "Fan",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s8",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.701,
+   "direction": "rises"
+  },
+  {
+   "head": "s9",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s11",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s11",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.775,
+   "direction": "rises"
+  },
+  {
+   "head": "s12",
+   "tail": "Combustor",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s13",
+   "tail": "Fan",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s13",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.699,
+   "direction": "rises"
+  },
+  {
+   "head": "s14",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s15",
+   "tail": "Fan",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s17",
+   "tail": "HPC",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s17",
+   "tail": "FD003",
+   "relation": "degradation_indicator",
+   "source": "local",
+   "rho": -0.698,
+   "direction": "rises"
+  },
+  {
+   "head": "s20",
+   "tail": "HPT",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "s21",
+   "tail": "LPT",
+   "relation": "measures",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "HPC",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "rising_HPC_outlet_temperature",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "rising_HPC_static_pressure",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "falling_HPC_total_pressure",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "rising_EGT",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "core_speed_shift",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "Borescope inspection of HPC blades",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "On-wing compressor water wash",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "HPC_degradation",
+   "tail": "Schedule HPC module overhaul if EGT margin is exhausted",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "rising_HPC_outlet_temperature",
+   "tail": "s3",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "rising_HPC_static_pressure",
+   "tail": "s11",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "falling_HPC_total_pressure",
+   "tail": "s7",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "rising_EGT",
+   "tail": "s4",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "core_speed_shift",
+   "tail": "s9",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "core_speed_shift",
+   "tail": "s14",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "Fan",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "fan_speed_shift",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "bypass_ratio_change",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "rising_EGT",
+   "relation": "manifests_as",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "Visual/borescope inspection of fan blades for erosion or FOD",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "Fan blade re-profiling or replacement",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "Fan_degradation",
+   "tail": "Check fan trim balance",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "fan_speed_shift",
+   "tail": "s8",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "fan_speed_shift",
+   "tail": "s13",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "bypass_ratio_change",
+   "tail": "s15",
+   "relation": "observed_by",
+   "source": "domain"
+  },
+  {
+   "head": "FD003",
+   "tail": "Turbofan",
+   "relation": "operates",
+   "source": "local"
+  },
+  {
+   "head": "FD003",
+   "tail": "HPC_degradation",
+   "relation": "experiences",
+   "source": "local"
+  },
+  {
+   "head": "FD003",
+   "tail": "Fan_degradation",
+   "relation": "experiences",
+   "source": "local"
+  },
+  {
+   "head": "FD003",
+   "tail": "FD003_cond0",
+   "relation": "runs_under",
+   "source": "local"
+  }
+ ]
+}

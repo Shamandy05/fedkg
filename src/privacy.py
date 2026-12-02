@@ -1,33 +1,35 @@
-"""Stage 4 - FedAvg + local DP-SGD (Opacus) inside every factory, swept over epsilon.
+"""Stage 5 - FedAvg + local DP-SGD (Opacus) inside every factory, swept over epsilon.
 
-Guarantee: (epsilon, delta)-DP per training WINDOW of each factory, over all rounds,
-against anyone who sees that factory's model updates (server, other factories, eavesdroppers).
-Caveat for the report: one engine contributes ~150 overlapping windows, so the engine-level
-guarantee is much weaker (group privacy: roughly k*epsilon for k windows). Say this explicitly.
+Guarantee: (epsilon, delta)-DP per training WINDOW of each factory, over ALL rounds, against
+anyone who sees that factory's model updates (server, other factories, eavesdroppers).
+Caveat: one engine contributes ~150-300 overlapping windows, so the ENGINE-level guarantee is much
+weaker (group privacy, roughly k*epsilon for k windows). This is stated in the report.
 
-Usage:  pip install opacus
-        python privacy.py --seeds 0 1 2 --eps 1 3 10 --rounds 30
-Writes results/privacy.csv  (epsilon = inf row = plain FedAvg from federated.csv)
+eps = inf is the CLIP-ONLY control: same DP pipeline (Poisson sampling, per-sample clipping)
+with zero noise -> separates the utility cost of clipping from the cost of noise.
+
+Usage:  python privacy.py --seeds 0 1 2 3 4 --eps 1 3 10 inf --rounds 10
+Writes results/privacy.csv and results/mia_dp.csv (resumes per (seed, eps) after a crash).
 """
-import argparse, copy
-from pathlib import Path
+import argparse, copy, time
 import numpy as np, pandas as pd, torch
 from opacus import PrivacyEngine
+from opacus.accountants import RDPAccountant
 from opacus.accountants.utils import get_noise_multiplier
+from common import OUT, TRAIN, HELD, setup_torch, seed_all, append_rows, done_keys
 from data import build_all
-from metrics import rmse, nasa_score
-from models import LSTMRUL, loader, predict
-from federated import fedavg_aggregate, n_bytes, TRAIN, HELD, OUT
+from metrics import rmse
+from models import LSTMRUL, loader, predict, BS, LR
+from federated import fedavg_aggregate, n_bytes, eval_rows, mia_rows
 
-BS, LR, CLIP, DELTA = 256, 1e-3, 1.0, 1e-5
+CLIP, DELTA = 1.0, 1e-5
 
 
 def dp_local_train(model, X, y, epochs, noise, dev):
     model.to(dev).train()
     opt = torch.optim.Adam(model.parameters(), lr=LR)
-    pe = PrivacyEngine(accountant="rdp")
-    pmodel, popt, dl = pe.make_private(module=model, optimizer=opt, data_loader=loader(X, y, BS),
-                                       noise_multiplier=noise, max_grad_norm=CLIP)
+    pmodel, popt, dl = PrivacyEngine(accountant="rdp").make_private(
+        module=model, optimizer=opt, data_loader=loader(X, y, BS), noise_multiplier=noise, max_grad_norm=CLIP)
     for _ in range(epochs):
         for xb, yb in dl:
             if len(xb) == 0:  # Poisson sampling can yield an empty batch
@@ -38,57 +40,65 @@ def dp_local_train(model, X, y, epochs, noise, dev):
     return pmodel._module
 
 
+def spent_epsilon(noise, n, steps):
+    """Independent check: epsilon actually spent by one client after all its DP-SGD steps."""
+    if noise == 0:
+        return float("inf")
+    acc = RDPAccountant()
+    acc.history = [(noise, BS / n, steps)]
+    return float(acc.get_epsilon(DELTA))
+
+
 def run_dp_fl(F, eps, rounds, local_epochs, seed, dev):
-    torch.manual_seed(seed); np.random.seed(seed)
+    seed_all(seed)
     g = LSTMRUL(dp=True).to(dev)
-    sizes = [len(F[n].y_train) for n in TRAIN]
-    # noise per factory so that ALL its rounds together spend exactly `eps`
-    # eps = inf -> CLIP-ONLY control (noise 0): isolates the cost of clipping from the cost of noise
-    noise = {n: 0.0 if np.isinf(eps) else get_noise_multiplier(target_epsilon=eps, target_delta=DELTA,
-                 sample_rate=BS / len(F[n].y_train), epochs=rounds * local_epochs, accountant="rdp") for n in TRAIN}
-    best, best_state = 1e9, None
-    for r in range(rounds):
-        states = []
-        for n in TRAIN:
-            local = dp_local_train(copy.deepcopy(g), F[n].X_train, F[n].y_train, local_epochs, noise[n], dev)
-            states.append({k: v.detach() for k, v in local.state_dict().items()})
+    sizes = [F[n].n for n in TRAIN]
+    # per factory: the noise that makes ALL its rounds together spend exactly `eps`
+    noise = {n: 0.0 if np.isinf(eps) else get_noise_multiplier(
+        target_epsilon=eps, target_delta=DELTA, sample_rate=BS / F[n].n, epochs=rounds * local_epochs,
+        accountant="rdp") for n in TRAIN}
+    best, best_state, best_round = np.inf, None, 0
+    for r in range(1, rounds + 1):
+        states = [{k: v.detach() for k, v in dp_local_train(copy.deepcopy(g), F[n].X_train, F[n].y_train,
+                                                              local_epochs, noise[n], dev).state_dict().items()}
+                  for n in TRAIN]
         g.load_state_dict(fedavg_aggregate(states, sizes))
-        # Validation RMSE is a released statistic too; for a strict guarantee it would also need
-        # noise. We treat it as a minor, documented leak (one scalar per round per factory).
+        # The validation RMSE is a released statistic on VALIDATION engines (not on the protected
+        # training windows); one scalar per round per factory - documented minor leak.
         v = np.average([rmse(F[n].y_val, predict(g, F[n].X_val, dev)) for n in TRAIN], weights=sizes)
-        if v < best: best, best_state = v, copy.deepcopy(g.state_dict())
+        if v < best:
+            best, best_state, best_round = v, copy.deepcopy(g.state_dict()), r
     g.load_state_dict(best_state)
-    return g, noise, 2 * len(TRAIN) * n_bytes(g) * rounds
+    spent = {n: spent_epsilon(noise[n], F[n].n, rounds * local_epochs * int(np.ceil(F[n].n / BS))) for n in TRAIN}
+    return g, noise, spent, best_round, 2 * len(TRAIN) * n_bytes(g) * rounds
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
-    ap.add_argument("--eps", type=float, nargs="+", default=[1, 3, 10])  # pass inf for clip-only
-    ap.add_argument("--out", default="privacy.csv")
-    ap.add_argument("--rounds", type=int, default=30)
+    ap.add_argument("--eps", type=float, nargs="+", default=[1, 3, 10, float("inf")])
+    ap.add_argument("--rounds", type=int, default=10)
     ap.add_argument("--local-epochs", type=int, default=1)
     a = ap.parse_args()
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
-    # RESUME: keep seeds already saved (e.g. after a Colab disconnect) and skip them
-    prev = OUT / a.out
-    rows = pd.read_csv(prev).to_dict("records") if prev.exists() else []
-    done = {r["seed"] for r in rows}
-    if done: print("resuming; already done seeds:", sorted(done))
+    dev = setup_torch()
+    out = OUT / "privacy.csv"
+    done = done_keys(out, ["seed", "epsilon"])
     for seed in a.seeds:
-        if seed in done: continue
-        F = build_all(seed=seed)
+        F = None
         for eps in a.eps:
-            m, noise, comm = run_dp_fl(F, eps, a.rounds, a.local_epochs, seed, dev)
-            for n in TRAIN + [HELD]:
-                p = predict(m, F[n].X_test, dev)
-                rows.append(dict(seed=seed, setup=f"fedavg_dp_eps{eps:g}", epsilon=eps, eval=n,
-                                 rmse=rmse(F[n].y_test, p), score=nasa_score(F[n].y_test, p),
-                                 noise_mult=round(float(np.mean(list(noise.values()))), 3), comm_MB=comm / 1e6))
-            print(f"seed {seed} eps {eps:g}: noise≈{rows[-1]['noise_mult']}  FD004 RMSE {rows[-1]['rmse']:.2f}", flush=True)
-        pd.DataFrame(rows).to_csv(OUT / a.out, index=False)  # save after every seed
-    df = pd.DataFrame(rows)
-    print(df.groupby(["epsilon", "eval"])["rmse"].agg(["mean", "std"]).round(2).unstack())
+            if (str(seed), str(float(eps))) in done:
+                print(f"seed {seed} eps {eps:g} already done, skipping"); continue
+            F = F or build_all(seed=seed)
+            t0 = time.time()
+            name = "fedavg_cliponly" if np.isinf(eps) else f"fedavg_dp_eps{eps:g}"
+            m, noise, spent, br, comm = run_dp_fl(F, eps, a.rounds, a.local_epochs, seed, dev)
+            rows = eval_rows(m, F, name, seed, dev, TRAIN + [HELD], epsilon=eps, best_round=br,
+                             noise_mult=round(float(np.mean(list(noise.values()))), 3),
+                             eps_spent=round(max(spent.values()), 3), comm_MB=comm / 1e6)
+            append_rows(out, rows)
+            append_rows(OUT / "mia_dp.csv", [dict(r, epsilon=eps) for r in mia_rows(m, F, name, seed, dev)])
+            print(f"seed {seed} eps {eps:g}: noise~{rows[-1]['noise_mult']} spent~{rows[-1]['eps_spent']} "
+                  f"FD004 RMSE {rows[-1]['rmse']:.2f} ({time.time() - t0:.0f}s)", flush=True)
 
 
 if __name__ == "__main__":

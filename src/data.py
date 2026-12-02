@@ -1,15 +1,17 @@
-"""Stage 1 - C-MAPSS loading, factory split, LOCAL normalization, windowing.
+"""Stages 1-2: C-MAPSS loading, factory split, LOCAL normalization, windowing.
 
 Design:
-  * Each sub-dataset FD00x is one "factory" (client). FD001-FD003 train, FD004 held out.
-  * Every statistic (sensor selection, scaler) is computed INSIDE a factory from its
-    own training data only -> nothing raw leaves the site.
+  * Each sub-dataset FD00x is one "factory" (client). FD001-FD003 train, FD004 is held out.
+  * Every statistic (number of operating conditions, constant sensors, scaler) is computed
+    INSIDE a factory from its own training data only, so nothing raw leaves the site.
   * Multi-condition factories (FD002/FD004) are normalized per operating condition
-    (KMeans on the 3 settings, k=6), the standard fix for C-MAPSS regime shifts.
+    (KMeans on the 3 settings), the standard fix for C-MAPSS regime shifts. The number of
+    conditions is detected locally (distinct altitude levels), not hard-coded.
   * Target: piecewise-linear RUL capped at 125 (Heimes 2008 convention).
 """
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -18,21 +20,28 @@ from sklearn.cluster import KMeans
 COLS = ["unit", "cycle", "os1", "os2", "os3"] + [f"s{i}" for i in range(1, 22)]
 SETTINGS = ["os1", "os2", "os3"]
 SENSORS = [f"s{i}" for i in range(1, 22)]
-# Sensors to use: the 14 informative ones in the literature. Each factory also verifies
-# locally that they are non-constant; a SHARED feature list is required so the
-# federated model has the same input dimension everywhere (part of the agreed ontology).
+# The 14 informative sensors. Each factory verifies locally which sensors are constant; the
+# SHARED feature list is part of the agreed ontology so the global model has one input size.
 FEATURES = ["s2", "s3", "s4", "s7", "s8", "s9", "s11", "s12", "s13", "s14", "s15", "s17", "s20", "s21"]
 RUL_CAP = 125
+WINDOW = 30
+FDS = ["FD001", "FD002", "FD003", "FD004"]
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "cmapss"
 
 
-def load_raw(fd: str, data_dir: Path = DATA_DIR):
-    rd = lambda n: pd.read_csv(data_dir / f"{n}_{fd}.txt", sep=r"\s+", header=None, names=COLS)
-    train, test = rd("train"), rd("test")
-    rul = pd.read_csv(data_dir / f"RUL_{fd}.txt", header=None, names=["rul"])["rul"].values
+@lru_cache(maxsize=None)
+def _read(name: str, fd: str):
+    return pd.read_csv(DATA_DIR / f"{name}_{fd}.txt", sep=r"\s+", header=None, names=COLS)
+
+
+def load_raw(fd: str):
+    """Returns (train, test, true test RUL). Missing values are interpolated per engine."""
+    train, test = _read("train", fd).copy(), _read("test", fd).copy()
+    rul = pd.read_csv(DATA_DIR / f"RUL_{fd}.txt", header=None, names=["rul"])["rul"].values
     for df in (train, test):
-        if df.isna().any().any():  # C-MAPSS has none, but handle per spec
-            df.interpolate(limit_direction="both", inplace=True)
+        if df.isna().any().any():  # C-MAPSS has none, but the pipeline handles them (spec, step 2)
+            df[SENSORS + SETTINGS] = df.groupby("unit")[SENSORS + SETTINGS].transform(
+                lambda s: s.interpolate(limit_direction="both"))
     return train, test, rul
 
 
@@ -43,23 +52,31 @@ def add_train_rul(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-class LocalNormalizer:
-    """Fitted on ONE factory's training data. Per-condition z-score."""
+def detect_conditions(df: pd.DataFrame) -> int:
+    """Number of operating regimes, detected locally from the settings (distinct altitudes).
+    FD001/FD003 -> 1, FD002/FD004 -> 6."""
+    return int(min(6, max(1, df["os1"].round(0).nunique())))
 
-    def __init__(self, n_conditions: int):
+
+class LocalNormalizer:
+    """Fitted on ONE factory's training data only. Per-condition z-score."""
+
+    def __init__(self, n_conditions: int | None = None):
         self.k = n_conditions
 
     def fit(self, df):
-        self.km = KMeans(self.k, n_init=10, random_state=0).fit(df[SETTINGS].round(1)) if self.k > 1 else None
+        if self.k is None:
+            self.k = detect_conditions(df)
+        self.km = KMeans(self.k, n_init=10, random_state=0).fit(df[SETTINGS].round(1).values) if self.k > 1 else None
         c = self._cond(df)
         self.mu = {i: df.loc[c == i, FEATURES].mean() for i in range(self.k)}
-        self.sd = {i: df.loc[c == i, FEATURES].std().replace(0, 1) for i in range(self.k)}
-        # local sanity check: report near-constant sensors within this factory
+        self.sd = {i: df.loc[c == i, FEATURES].std().replace(0, 1).fillna(1) for i in range(self.k)}
+        # local data-quality report: sensors that are (near-)constant within this factory
         self.constant = [s for s in SENSORS if df[s].std() < 1e-4]
         return self
 
     def _cond(self, df):
-        return self.km.predict(df[SETTINGS].round(1)) if self.km is not None else np.zeros(len(df), int)
+        return self.km.predict(df[SETTINGS].round(1).values) if self.km is not None else np.zeros(len(df), int)
 
     def transform(self, df):
         out = df.copy()
@@ -72,26 +89,28 @@ class LocalNormalizer:
         return out
 
 
-def make_windows(df, w, with_target=True):
+def _pad(a, w):
+    """Left-pad a short series with its first row (some test engines have < w cycles)."""
+    return np.vstack([np.repeat(a[:1], w - len(a), 0), a]) if len(a) < w else a
+
+
+def make_windows(df, w=WINDOW):
+    """All sliding windows of length w; target = RUL at the window's last cycle."""
     X, y, units = [], [], []
-    for u, g in df.groupby("unit"):
-        a = g[FEATURES].values.astype(np.float32)
-        if len(a) < w:  # left-pad short series with first row
-            a = np.vstack([np.repeat(a[:1], w - len(a), 0), a])
-        for end in range(w, len(a) + 1):
-            X.append(a[end - w:end]); units.append(u)
-            if with_target:
-                y.append(g["rul"].values[min(end - 1, len(g) - 1)] if len(g) >= w else g["rul"].values[-1])
-    return np.stack(X), (np.array(y, np.float32) if with_target else None), np.array(units)
-
-
-def last_windows(df, w):
-    X, units = [], []
-    for u, g in df.groupby("unit"):
-        a = g[FEATURES].values.astype(np.float32)
+    for u, g in df.groupby("unit", sort=True):
+        a, r = g[FEATURES].values.astype(np.float32), g["rul"].values.astype(np.float32)
         if len(a) < w:
-            a = np.vstack([np.repeat(a[:1], w - len(a), 0), a])
-        X.append(a[-w:]); units.append(u)
+            a, r = _pad(a, w), np.concatenate([np.full(w - len(r), r[0], np.float32), r])
+        for end in range(w, len(a) + 1):
+            X.append(a[end - w:end]); y.append(r[end - 1]); units.append(u)
+    return np.stack(X), np.array(y, np.float32), np.array(units)
+
+
+def last_windows(df, w=WINDOW):
+    """One window per engine: its last w cycles (the C-MAPSS test protocol)."""
+    X, units = [], []
+    for u, g in df.groupby("unit", sort=True):
+        X.append(_pad(g[FEATURES].values.astype(np.float32), w)[-w:]); units.append(u)
     return np.stack(X), np.array(units)
 
 
@@ -103,33 +122,59 @@ class Factory:
     X_val: np.ndarray
     y_val: np.ndarray
     X_test: np.ndarray       # last window per test engine
-    y_test: np.ndarray       # true RUL (capped for RMSE comparability)
+    y_test: np.ndarray       # true RUL, capped at RUL_CAP like the training target
     normalizer: LocalNormalizer
+    u_train: np.ndarray = field(default=None, repr=False)   # engine id of every training window
+    u_val: np.ndarray = field(default=None, repr=False)
+
+    @property
+    def n(self):
+        return len(self.y_train)
 
 
-N_COND = {"FD001": 1, "FD002": 6, "FD003": 1, "FD004": 6}
-
-
-def build_factory(fd, window=30, val_frac=0.2, seed=0) -> Factory:
-    train, test, rul = load_raw(fd)
-    train = add_train_rul(train)
-    # validation split by ENGINE (not by row) to avoid leakage between windows
+def build_client(name, train_df, test_df=None, test_rul=None, window=WINDOW, val_frac=0.2,
+                 seed=0, cond_norm=True) -> Factory:
+    """Turn one site's raw run-to-failure table into a federated client.
+    Validation split is by ENGINE (windows of one engine never land in both sets)."""
     rng = np.random.default_rng(seed)
-    units = train["unit"].unique()
-    val_units = rng.choice(units, int(len(units) * val_frac), replace=False)
-    tr, va = train[~train.unit.isin(val_units)], train[train.unit.isin(val_units)]
-    norm = LocalNormalizer(N_COND[fd]).fit(tr)  # local stats, train part only
-    Xtr, ytr, _ = make_windows(norm.transform(tr), window)
-    Xva, yva, _ = make_windows(norm.transform(va), window)
-    Xte, _ = last_windows(norm.transform(test), window)
-    return Factory(fd, Xtr, ytr, Xva, yva, Xte, np.minimum(rul, RUL_CAP).astype(np.float32), norm)
+    units = np.sort(train_df["unit"].unique())
+    val_units = rng.choice(units, max(1, int(round(len(units) * val_frac))), replace=False)
+    tr, va = train_df[~train_df.unit.isin(val_units)], train_df[train_df.unit.isin(val_units)]
+    norm = LocalNormalizer(None if cond_norm else 1).fit(tr)   # local stats, train part only
+    Xtr, ytr, utr = make_windows(norm.transform(tr), window)
+    Xva, yva, uva = make_windows(norm.transform(va), window)
+    if test_df is not None:
+        Xte, _ = last_windows(norm.transform(test_df), window)
+        yte = np.minimum(test_rul, RUL_CAP).astype(np.float32)
+    else:
+        Xte, yte = np.zeros((0, window, len(FEATURES)), np.float32), np.zeros(0, np.float32)
+    return Factory(name, Xtr, ytr, Xva, yva, Xte, yte, norm, utr, uva)
 
 
-def build_all(window=30, seed=0):
-    return {fd: build_factory(fd, window, seed=seed) for fd in ["FD001", "FD002", "FD003", "FD004"]}
+def build_factory(fd, window=WINDOW, val_frac=0.2, seed=0, cond_norm=True) -> Factory:
+    train, test, rul = load_raw(fd)
+    return build_client(fd, add_train_rul(train), test, rul, window, val_frac, seed, cond_norm)
+
+
+def build_all(window=WINDOW, seed=0, cond_norm=True) -> dict[str, Factory]:
+    return {fd: build_factory(fd, window, seed=seed, cond_norm=cond_norm) for fd in FDS}
+
+
+def pooled_engines(fds=("FD001", "FD002", "FD003")) -> pd.DataFrame:
+    """Training engines of several sub-datasets with globally unique unit ids and a `source`
+    column. ONLY used to *simulate* alternative factory layouts (heterogeneity / number of
+    factories experiments): every simulated factory still normalizes its own data locally."""
+    parts = []
+    for i, fd in enumerate(fds):
+        df = add_train_rul(load_raw(fd)[0])
+        df["unit"] = df["unit"] + 1000 * (i + 1)
+        df["source"] = fd
+        parts.append(df)
+    return pd.concat(parts, ignore_index=True)
 
 
 if __name__ == "__main__":
     for fd, f in build_all().items():
-        print(f"{fd}: train {f.X_train.shape} val {f.X_val.shape} test {f.X_test.shape} "
-              f"mean RUL {f.y_train.mean():.1f} constant-sensors {f.normalizer.constant}")
+        print(f"{fd}: train {f.X_train.shape} val {f.X_val.shape} test {f.X_test.shape} | "
+              f"conditions {f.normalizer.k} | mean train RUL {f.y_train.mean():.1f} | "
+              f"constant sensors {f.normalizer.constant}")

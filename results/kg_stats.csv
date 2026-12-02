@@ -1,0 +1,9 @@
+factory,nodes,edges,domain_edges,local_edges
+FD001,38,54,45,9
+FD002,43,59,45,14
+FD003,38,55,45,10
+FD004,43,60,45,15
+model1,27,39,16,23
+model2,27,38,16,22
+model3,27,34,16,18
+model4,27,35,16,19

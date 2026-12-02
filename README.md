@@ -1,47 +1,73 @@
-# FedKG-Maint
+# FedKG-Maint — Privacy-Preserving Federated Predictive Maintenance with a Knowledge Graph and an LLM
 
-Privacy-preserving federated predictive maintenance on NASA C-MAPSS.
+Several factories learn **one shared failure-prediction model without sharing raw data** (federated
+learning + differential privacy + secure aggregation). A **maintenance knowledge graph** (shared
+ontology + private per-factory facts) grounds **LLM explanations** of every prediction. Everything is
+evaluated on a **held-out factory** that never takes part in training.
 
-## Setup
-```bash
-pip install torch numpy pandas scikit-learn scipy
-```
-Put `train_/test_/RUL_FD00{1..4}.txt` in `data/cmapss/` (already included).
+* Assignment: [`docs/Project2_Description.pdf`](docs/Project2_Description.pdf)
+* Full write-up with all results: **[`REPORT.md`](REPORT.md)**
+* Auto-generated tables + tests: [`results/SUMMARY.md`](results/SUMMARY.md); figures in [`figures/`](figures/)
+
+## Datasets and factories
+
+| Dataset | Factories (clients) | Held-out factory | Task | Metrics |
+|---|---|---|---|---|
+| NASA C-MAPSS (`data/cmapss`) | FD001, FD002, FD003 (differ in operating conditions 1/6 and fault modes HPC / HPC+fan) | **FD004** (6 conditions, 2 fault modes) | Remaining useful life (RUL, capped at 125) | RMSE, NASA score |
+| Microsoft Azure PdM (`data/azure`) | machine models 1, 2, 3 (models 3/4 never have comp3 failures) | **model4** | component failure within the next 24 h | F1, PR-AUC |
+
+## Pipeline (spec step → code)
+
+| Spec step | What is done | File |
+|---|---|---|
+| 1 Data | 4 C-MAPSS sub-datasets / 4 Azure machine models = factories; non-IID by construction; held-out site | `data.py`, `azure_data.py` |
+| 2 Preprocessing | missing-value interpolation, constant-sensor detection, **per-factory (per-condition) normalization fitted locally**, 30-cycle windows / 3 h–24 h rolling features, time-based split for Azure | `data.py`, `azure_data.py` |
+| 3 Knowledge graph | shared ontology; shared domain layer (Saxena et al. 2008, maintenance-log schema); **private local layer per factory** mined from its own data (degradation indicators; error-code → failure lift; telemetry shifts; replacement intervals); domain claims checked against data | `kg.py` |
+| 4 Federated learning | FedAvg, FedProx, personalized FL (local fine-tuning) vs local-only and centralized; held-out evaluation; LSTM (C-MAPSS) / MLP (Azure) | `federated.py`, `baselines.py`, `azure.py` |
+| 5 Privacy | DP-SGD per client (Opacus, ε ∈ {1, 3, 10} + clip-only control); **secure aggregation** (pairwise masking, exact); membership-inference audit | `privacy.py`, `secagg.py` |
+| 6 LLM explanations | occlusion attribution → KG fact retrieval → LLM (local Ollama `llama3.2`, or Groq) with vs without KG grounding vs no-LLM template; automatic faithfulness + hallucination checks; blinded human-evaluation sheet | `explain.py` |
+| 7 Evaluation | 10 seeds, paired Wilcoxon + t-tests with Holm correction, effect sizes; communication cost; heterogeneity (Dirichlet α) and number-of-factories experiments; ablations | `summarize.py`, `heterogeneity.py`, `plots.py` |
 
 ## Run
+
 ```bash
-cd src
-python data.py                       # Stage 1: build factories, print shapes
-python sanity_baseline.py            # sklearn sanity check (~30 s, no torch)
-python baselines.py --seeds 0 1 2 3 4 --epochs 30   # Stage 2: LSTM local vs centralized
+pip install -r requirements.txt
+python -m pytest -q tests          # 7 correctness tests, ~1 min
+bash run_all.sh                    # everything (CPU ~10 h; every script resumes if interrupted)
 ```
 
-## Design decisions (defend these in your report)
+Single stages (from `src/`): `python baselines.py --seeds 0 1 2`, `python federated.py --seeds 0 1 2`,
+`python privacy.py --seeds 0 --eps 3`, `python explain.py --n 12`, `python summarize.py`, `python plots.py`.
+`FEDKG_THREADS` sets the CPU threads per process (default 4); `FEDKG_OUT` redirects results (for testing).
+
+**LLM:** `explain.py` uses a local [Ollama](https://ollama.com) model by default (`ollama pull llama3.2`), so no
+API key is needed. For a larger model: `GROQ_API_KEY=... python explain.py --backend groq --model llama-3.3-70b-versatile`.
+The key is read from the environment only and never written to disk.
+
+## Repository layout
+
+```
+src/        common.py  data.py  azure_data.py  models.py  metrics.py  baselines.py  federated.py
+            secagg.py  privacy.py  heterogeneity.py  azure.py  kg.py  explain.py  summarize.py  plots.py
+            sanity_baseline.py (sklearn check)
+tests/      test_core.py
+data/       cmapss/ (NASA C-MAPSS)   azure/ (Microsoft Azure PdM, 5 CSVs)
+results/    *.csv raw results (one row per seed × setup × site), SUMMARY.md, tables/, kg_*.json,
+            explanations.jsonl, human_eval_sheet.csv;  archive_colab_2layer_oct2026/ = earlier Colab run
+figures/    report figures
+docs/       assignment + Saxena et al. 2008 (C-MAPSS paper)
+```
+
+## Key design decisions
+
 | Decision | Why |
 |---|---|
-| Factory = one FD00x sub-dataset; FD001–003 train, FD004 held out | Sub-datasets differ in operating conditions (1 vs 6) and fault modes (1 vs 2) → genuinely non-IID. FD004 combines both hardest factors, so it is a strict generalization test. |
-| Per-factory, per-condition z-score (KMeans k=6 on settings for FD002/FD004) | Spec requires local normalization; condition-wise scaling removes regime shifts that otherwise dominate the sensor signal. |
-| Shared 14-sensor feature list | Constant sensors (s1, s5, s10, s16, s18, s19) are detected locally, but FL needs identical input dims → the feature list is part of the agreed ontology. |
-| RUL capped at 125 | Standard piecewise-linear target; early-life degradation is unobservable. Test RUL also capped for RMSE. |
-| Train/val split by engine, not by row | Overlapping windows from one engine in both sets would leak. |
-| Window = 30 cycles, short series left-padded | FD001 test has engines with <30 cycles. |
-
-## Stage 2 sanity result (sklearn gradient boosting, seed 0)
-| Setup | Own test RMSE | FD004 held-out RMSE / NASA score |
-|---|---|---|
-| local FD001 | 11.96 | 20.73 / 1,868 |
-| local FD002 | 14.07 | 19.93 / 1,656 |
-| local FD003 | 13.36 | 17.80 / 1,762 |
-| centralized FD001–003 | 13.2–13.5 | **16.33 / 1,115** |
-
-Pooling helps generalization to an unseen site — the gap FL must close without pooling.
-
-## Roadmap
-- [x] Stage 1 data + preprocessing
-- [x] Stage 2 baselines (LSTM code; sklearn sanity numbers above)
-- [x] Stage 3 FedAvg / FedProx + personalization (`federated.py`)
-- [x] Stage 4 DP-SGD (Opacus), ε sweep + clip-only control (`privacy.py --eps inf --out privacy_cliponly.csv`)
-- [x] Stage 5 knowledge graph (`kg.py`): shared ontology + domain layer + private local layer
-- [ ] Stage 6 LLM explanations with/without KG grounding
-- [ ] Stage 7 ablations, 5 seeds, Wilcoxon
-- [ ] Azure PdM dataset (not yet provided)
+| Factory = one FD00x / one Azure machine model; one site held out | natural non-IID split (conditions, fault modes, component failure mix); held-out site = strict test of generalization to a new factory. Splitting by engine would make factories IID. |
+| All statistics local (scaler, #operating conditions, constant sensors, class weights, KG facts) | the spec forbids sharing raw data; the held-out site normalizes with its own unlabeled history |
+| Shared 14-sensor / 26-feature list | part of the agreed ontology: FL needs identical input dimensions |
+| Validation split by engine (C-MAPSS), by time with a 24 h gap (Azure) | overlapping windows / look-ahead labels would leak |
+| 1-layer LSTM (64) | same accuracy as 2 layers in a pilot at ~4× lower CPU cost and ~2× lower DP-SGD cost → 10 seeds feasible on CPU |
+| Server keeps the best round using one validation scalar per client | the server never sees data; the scalar is a documented minor leak |
+| DP unit = one training window, per client (sample-level DP) | client-level DP with 3 clients needs enormous noise; engine-level guarantee is weaker (group privacy) — stated in the report |
+| KG facts carry `[domain]` / `[local]` provenance; local facts never leave the factory | every fact traceable; local facts summarize private data |
+| Same JSON schema for grounded / ungrounded / template explainers | makes the comparison fair and automatically checkable |

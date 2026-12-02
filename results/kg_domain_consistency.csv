@@ -1,0 +1,17 @@
+factory,sensor,symbol,domain_claim,observed,rho,consistent
+FD001,s3,T30,rises,rises,-0.643,True
+FD001,s11,Ps30,rises,rises,-0.759,True
+FD001,s7,P30,falls,falls,0.717,True
+FD001,s4,T50,rises,rises,-0.739,True
+FD002,s3,T30,rises,rises,-0.596,True
+FD002,s11,Ps30,rises,rises,-0.757,True
+FD002,s7,P30,falls,falls,0.489,True
+FD002,s4,T50,rises,rises,-0.725,True
+FD003,s3,T30,rises,rises,-0.66,True
+FD003,s11,Ps30,rises,rises,-0.775,True
+FD003,s7,P30,falls,falls,0.056,True
+FD003,s4,T50,rises,rises,-0.732,True
+FD004,s3,T30,rises,rises,-0.614,True
+FD004,s11,Ps30,rises,rises,-0.738,True
+FD004,s7,P30,falls,rises,-0.026,False
+FD004,s4,T50,rises,rises,-0.682,True

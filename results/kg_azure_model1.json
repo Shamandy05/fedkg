@@ -1,0 +1,478 @@
+{
+ "ontology": {
+  "node_types": [
+   "Factory",
+   "Machine",
+   "Component",
+   "Sensor",
+   "ErrorCode",
+   "FailureMode",
+   "Symptom",
+   "OperatingCondition",
+   "MaintenanceAction"
+  ],
+  "edge_types": {
+   "has_component": [
+    "Machine",
+    "Component"
+   ],
+   "measures": [
+    "Sensor",
+    "Component"
+   ],
+   "affects": [
+    "FailureMode",
+    "Component"
+   ],
+   "manifests_as": [
+    "FailureMode",
+    "Symptom"
+   ],
+   "observed_by": [
+    "Symptom",
+    "Sensor"
+   ],
+   "mitigated_by": [
+    "FailureMode",
+    "MaintenanceAction"
+   ],
+   "operates": [
+    "Factory",
+    "Machine"
+   ],
+   "experiences": [
+    "Factory",
+    "FailureMode"
+   ],
+   "runs_under": [
+    "Factory",
+    "OperatingCondition"
+   ],
+   "degradation_indicator": [
+    "Sensor",
+    "Factory"
+   ],
+   "precedes": [
+    "ErrorCode",
+    "FailureMode"
+   ],
+   "shifts_before": [
+    "Sensor",
+    "FailureMode"
+   ]
+  }
+ },
+ "nodes": [
+  {
+   "id": "IndustrialMachine",
+   "type": "Machine",
+   "source": "domain",
+   "desc": "Azure PdM machine with 4 replaceable components"
+  },
+  {
+   "id": "comp1",
+   "type": "Component",
+   "source": "domain",
+   "median_replacement_days_model1": 45.0
+  },
+  {
+   "id": "comp1_failure",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Failure of comp1"
+  },
+  {
+   "id": "Replace comp1",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Inspect comp1 at the next maintenance stop",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "comp2",
+   "type": "Component",
+   "source": "domain",
+   "median_replacement_days_model1": 41.5
+  },
+  {
+   "id": "comp2_failure",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Failure of comp2"
+  },
+  {
+   "id": "Replace comp2",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Inspect comp2 at the next maintenance stop",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "comp3",
+   "type": "Component",
+   "source": "domain",
+   "median_replacement_days_model1": 45.0
+  },
+  {
+   "id": "comp3_failure",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Failure of comp3"
+  },
+  {
+   "id": "Replace comp3",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Inspect comp3 at the next maintenance stop",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "comp4",
+   "type": "Component",
+   "source": "domain",
+   "median_replacement_days_model1": 30.0
+  },
+  {
+   "id": "comp4_failure",
+   "type": "FailureMode",
+   "source": "domain",
+   "desc": "Failure of comp4"
+  },
+  {
+   "id": "Replace comp4",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "Inspect comp4 at the next maintenance stop",
+   "type": "MaintenanceAction",
+   "source": "domain"
+  },
+  {
+   "id": "volt",
+   "type": "Sensor",
+   "source": "domain",
+   "desc": "Supply voltage"
+  },
+  {
+   "id": "rotate",
+   "type": "Sensor",
+   "source": "domain",
+   "desc": "Rotation speed"
+  },
+  {
+   "id": "pressure",
+   "type": "Sensor",
+   "source": "domain",
+   "desc": "Pressure"
+  },
+  {
+   "id": "vibration",
+   "type": "Sensor",
+   "source": "domain",
+   "desc": "Vibration"
+  },
+  {
+   "id": "error1",
+   "type": "ErrorCode",
+   "source": "domain"
+  },
+  {
+   "id": "error2",
+   "type": "ErrorCode",
+   "source": "domain"
+  },
+  {
+   "id": "error3",
+   "type": "ErrorCode",
+   "source": "domain"
+  },
+  {
+   "id": "error4",
+   "type": "ErrorCode",
+   "source": "domain"
+  },
+  {
+   "id": "error5",
+   "type": "ErrorCode",
+   "source": "domain"
+  },
+  {
+   "id": "model1",
+   "type": "Factory",
+   "source": "local",
+   "n_machines": 16
+  }
+ ],
+ "edges": [
+  {
+   "head": "IndustrialMachine",
+   "tail": "comp1",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "IndustrialMachine",
+   "tail": "comp2",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "IndustrialMachine",
+   "tail": "comp3",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "IndustrialMachine",
+   "tail": "comp4",
+   "relation": "has_component",
+   "source": "domain"
+  },
+  {
+   "head": "comp1_failure",
+   "tail": "comp1",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "comp1_failure",
+   "tail": "Replace comp1",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp1_failure",
+   "tail": "Inspect comp1 at the next maintenance stop",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp2_failure",
+   "tail": "comp2",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "comp2_failure",
+   "tail": "Replace comp2",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp2_failure",
+   "tail": "Inspect comp2 at the next maintenance stop",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp3_failure",
+   "tail": "comp3",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "comp3_failure",
+   "tail": "Replace comp3",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp3_failure",
+   "tail": "Inspect comp3 at the next maintenance stop",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp4_failure",
+   "tail": "comp4",
+   "relation": "affects",
+   "source": "domain"
+  },
+  {
+   "head": "comp4_failure",
+   "tail": "Replace comp4",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "comp4_failure",
+   "tail": "Inspect comp4 at the next maintenance stop",
+   "relation": "mitigated_by",
+   "source": "domain"
+  },
+  {
+   "head": "volt",
+   "tail": "comp1_failure",
+   "relation": "shifts_before",
+   "source": "local",
+   "effect": 4.62,
+   "direction": "high"
+  },
+  {
+   "head": "rotate",
+   "tail": "comp2_failure",
+   "relation": "shifts_before",
+   "source": "local",
+   "effect": -4.87,
+   "direction": "low"
+  },
+  {
+   "head": "pressure",
+   "tail": "comp3_failure",
+   "relation": "shifts_before",
+   "source": "local",
+   "effect": 5.44,
+   "direction": "high"
+  },
+  {
+   "head": "vibration",
+   "tail": "comp4_failure",
+   "relation": "shifts_before",
+   "source": "local",
+   "effect": 5.08,
+   "direction": "high"
+  },
+  {
+   "head": "error1",
+   "tail": "comp1_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 36.6
+  },
+  {
+   "head": "error2",
+   "tail": "comp2_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 39.1
+  },
+  {
+   "head": "error2",
+   "tail": "comp4_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 3.0
+  },
+  {
+   "head": "error3",
+   "tail": "comp1_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 2.0
+  },
+  {
+   "head": "error3",
+   "tail": "comp2_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 42.0
+  },
+  {
+   "head": "error3",
+   "tail": "comp3_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 3.5
+  },
+  {
+   "head": "error3",
+   "tail": "comp4_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 3.8
+  },
+  {
+   "head": "error4",
+   "tail": "comp1_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 5.1
+  },
+  {
+   "head": "error4",
+   "tail": "comp2_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 2.5
+  },
+  {
+   "head": "error4",
+   "tail": "comp3_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 40.7
+  },
+  {
+   "head": "error4",
+   "tail": "comp4_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 2.5
+  },
+  {
+   "head": "error5",
+   "tail": "comp2_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 6.2
+  },
+  {
+   "head": "error5",
+   "tail": "comp3_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 2.7
+  },
+  {
+   "head": "error5",
+   "tail": "comp4_failure",
+   "relation": "precedes",
+   "source": "local",
+   "lift": 80.2
+  },
+  {
+   "head": "model1",
+   "tail": "IndustrialMachine",
+   "relation": "operates",
+   "source": "local"
+  },
+  {
+   "head": "model1",
+   "tail": "comp1_failure",
+   "relation": "experiences",
+   "source": "local",
+   "n_failures": 25
+  },
+  {
+   "head": "model1",
+   "tail": "comp2_failure",
+   "relation": "experiences",
+   "source": "local",
+   "n_failures": 27
+  },
+  {
+   "head": "model1",
+   "tail": "comp3_failure",
+   "relation": "experiences",
+   "source": "local",
+   "n_failures": 47
+  },
+  {
+   "head": "model1",
+   "tail": "comp4_failure",
+   "relation": "experiences",
+   "source": "local",
+   "n_failures": 27
+  }
+ ]
+}
